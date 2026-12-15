@@ -7,7 +7,7 @@ Sumber kebenaran: docs/PRD.md. Prompt tiap tahap: "PRD dan Prompt Bertahap Aplik
 | 0 | Pemahaman PRD dan pertanyaan | selesai |
 | 1 | Kerangka proyek Flutter Android, tema, navigasi kosong | kode selesai, uji di emulator atau HP tertunda |
 | 2 | Kalkulator pajak murni Dart dengan tes | selesai |
-| 3 | Database drift dan repositori | belum |
+| 3 | Database drift dan repositori | selesai |
 | 4 | Onboarding dan profil usaha (F1) | belum |
 | 5 | Catat, edit, hapus, daftar transaksi (F2) | belum |
 | 6 | Beranda, rekap tahunan, tandai sudah setor (F3) | belum |
@@ -101,9 +101,47 @@ Keputusan:
 - Kasus "transaksi di hari terakhir bulan" dari strategi pengujian PRD diuji di tahap 3, karena pengelompokan tanggal ke bulan terjadi di query SQL, bukan di domain.
 - Perhitungan dua tahun (tahun berjalan dan sebelumnya, keputusan tahap 0 nomor 1) cukup dengan memanggil `calculateYear` dua kali di provider tahap 6.
 
+## Tahap 3: database dan repositori
+
+Selesai:
+- Paket (sesuai https://drift.simonbinder.eu/setup/, varian Flutter): drift 2.34.4, drift_flutter 0.3.1, path_provider 2.1.6, dev: drift_dev 2.34.0, build_runner 2.15.1. drift_flutter menarik sqlite3 3.5.2 sebagai dependency transitif (keputusan tahap 0 nomor 10).
+- lib/data/database/tables.dart: business_profile, transactions, tax_payments, app_settings dengan nama kolom snake_case sesuai PRD.
+  - CHECK amount > 0, CHECK tax_month 1 sampai 12, UNIQUE (tax_year, tax_month), indeks transactions_date pada transactions.date.
+  - business_profile: CHECK id = 1 dan CHECK taxpayer_type hanya individual, sole_proprietor_company, cooperative, other.
+- lib/data/database/app_database.dart: schemaVersion = 1. Membuka database `omzetku` di folder application support lewat `driftDatabase` dari drift_flutter, persis contoh dokumentasi.
+- lib/data/database/sql_formats.dart: tanggal `yyyy-MM-dd`, timestamp ISO 8601 UTC.
+- Model domain baru: BusinessProfile, RevenueTransaction (batas nominal Rp1 sampai Rp999.999.999.999), TaxPayment, AppSettings dan ReminderTime.
+- Interface di lib/domain/repositories, implementasi drift di lib/data/repositories:
+  - TransactionRepository: add, update, delete, getById, watchByMonth, monthlyTotals. Total per bulan memakai `SELECT CAST(substr(date, 6, 2) AS INTEGER), SUM(amount) ... GROUP BY`.
+  - ProfileRepository: get, save.
+  - TaxPaymentRepository: markPaid (upsert pada pasangan unik), unmark, getForYear.
+  - SettingsRepository: get dan setter bertipe per kunci (bool, bool, ReminderTime). Nilai yang hilang atau rusak kembali ke default.
+- lib/data/providers.dart: appDatabaseProvider (menutup database saat dispose) dan provider untuk keempat repositori, dengan tipe interface domain agar mudah di-override di tes.
+- Tes di test/data dengan `NativeDatabase.memory()` dan `closeStreamsSynchronously: true` (https://drift.simonbinder.eu/testing/): 51 tes.
+
+Hasil pemeriksaan:
+- `dart run build_runner build`: sukses.
+- `dart format lib test`: 45 file.
+- `flutter analyze`: No issues found.
+- `flutter test`: 84 tes lulus (51 data baru, 24 domain, 9 tahap 1).
+- lib/domain: 0 import `package:`.
+- `flutter build apk --debug`: berhasil. APK berisi libsqlite3.so untuk arm64-v8a, armeabi-v7a, dan x86_64.
+
+Keputusan:
+- Selain method di prompt, repositori punya varian stream (`watchMonthlyTotals`, `ProfileRepository.watch`, `TaxPaymentRepository.watchForYear`, `SettingsRepository.watch`) karena tahap 4 sampai 7 butuh tampilan yang memperbarui otomatis.
+- Paket `path` tidak dipasang. Setup drift_flutter di dokumentasi tidak membutuhkannya. Bisa dipasang bila nanti diperlukan.
+- Validasi nominal ada di repositori (ArgumentError) dan di SQLite (CHECK). Validasi tanggal maksimal hari ini ada di form tahap 5, bukan di repositori, supaya restore backup tidak bergantung pada jam perangkat.
+- Catatan kosong atau berisi spasi disimpan sebagai NULL. Nama usaha di-trim. Tahun terdaftar koperasi hanya disimpan untuk jenis koperasi.
+- created_at dan updated_at disimpan sebagai ISO 8601 UTC.
+- Peringatan lint `recursive_getters` di tables.dart dimatikan untuk file itu saja, karena sintaks `check()` drift memang merujuk kolomnya sendiri.
+- Tes "migrasi" untuk schemaVersion 1 berupa verifikasi skema awal (user_version, tabel, kolom, indeks, constraint). Alat `drift_dev make-migrations` sebaiknya disiapkan sebelum perubahan skema pertama.
+- Paket sqlite3 3.x mengunduh binary SQLite dari GitHub saat build dan tes pertama. Build butuh internet, aplikasinya tidak. Percobaan pertama sempat gagal karena koneksi ke github.com timeout, lalu berhasil saat diulang.
+
 ## Tertunda
 
 - Uji tahap 1 di perangkat: buat ulang AVD di Android Studio (Device Manager, pakai image android-36 x86_64) atau sambungkan HP dengan USB debugging, lalu `flutter run`. Pastikan tiga tab tampil.
 - Pasang Android cmdline-tools lalu jalankan `flutter doctor --android-licenses`. Belum menghambat build debug, tapi tetap perlu dibereskan.
 - cupertino_icons ada di pubspec dari flutter create dan tidak dipakai. Bisa dihapus bila disetujui.
 - Izin menambah flutter_localizations (paket SDK) untuk widget Material berbahasa Indonesia di tahap 5.
+- Siapkan `drift_dev make-migrations` (build.yaml dan skema awal di drift_schemas/) sebelum skema database diubah pertama kali.
+- Uji database di perangkat nyata belum dilakukan. Baru tes in-memory di Windows dan build APK.
