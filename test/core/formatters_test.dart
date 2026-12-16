@@ -43,4 +43,12 @@ void main() {
       expect(formatDate(DateTime(2026, 1, 31, 23, 59)), '31 Jan 2026');
     });
   });
+
+  group('formatPercent', () {
+    test('uses a decimal comma and at most two decimals', () {
+      expect(formatPercent(0.5), '0,5%');
+      expect(formatPercent(90), '90%');
+      expect(formatPercent(12.3456), '12,35%');
+    });
+  });
 }

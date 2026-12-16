@@ -15,3 +15,9 @@ String formatRupiah(int amount) {
 
 /// Formats a date as day, short month, and year, for example `15 Des 2026`.
 String formatDate(DateTime date) => _shortDate.format(date);
+
+final NumberFormat _percent = NumberFormat('#,##0.##', appLocale);
+
+/// Formats a percentage with up to two decimals, for example `0,5%`.
+/// For display only; never use it for money.
+String formatPercent(num value) => '${_percent.format(value)}%';

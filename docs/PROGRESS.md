@@ -5,10 +5,10 @@ Sumber kebenaran: docs/PRD.md. Prompt tiap tahap: "PRD dan Prompt Bertahap Aplik
 | Tahap | Isi | Status |
 | --- | --- | --- |
 | 0 | Pemahaman PRD dan pertanyaan | selesai |
-| 1 | Kerangka proyek Flutter Android, tema, navigasi kosong | kode selesai, uji di emulator atau HP tertunda |
+| 1 | Kerangka proyek Flutter Android, tema, navigasi kosong | selesai (tiga tab dicek pemilik proyek di perangkat) |
 | 2 | Kalkulator pajak murni Dart dengan tes | selesai |
 | 3 | Database drift dan repositori | selesai |
-| 4 | Onboarding dan profil usaha (F1) | belum |
+| 4 | Onboarding dan profil usaha (F1) | kode dan tes selesai, uji di perangkat menunggu pemilik proyek |
 | 5 | Catat, edit, hapus, daftar transaksi (F2) | belum |
 | 6 | Beranda, rekap tahunan, tandai sudah setor (F3) | belum |
 | 7 | Pengingat jatuh tempo dan harian (F4) | belum |
@@ -65,7 +65,7 @@ Hasil pemeriksaan:
 - `flutter analyze`: No issues found.
 - `flutter test`: 9 tes lulus (7 formatter, 2 navigasi tiga tab).
 - `flutter build apk --debug`: berhasil, build\app\outputs\flutter-apk\app-debug.apk.
-- Belum dijalankan di emulator atau HP karena emulator rusak dan tidak ada HP tersambung.
+- Belum dijalankan di emulator atau HP oleh AI. Pemilik proyek kemudian menjalankannya dan mengonfirmasi aplikasi terbuka dengan tiga tab yang masih kosong, sesuai target tahap 1.
 
 Keputusan:
 - `formatRupiah` memakai pola angka `#,##0` id_ID lalu menambah awalan "Rp" sendiri, supaya hasilnya tidak bergantung pada pola mata uang bawaan intl. Nominal negatif ditulis "-Rp1.500".
@@ -137,11 +137,42 @@ Keputusan:
 - Tes "migrasi" untuk schemaVersion 1 berupa verifikasi skema awal (user_version, tabel, kolom, indeks, constraint). Alat `drift_dev make-migrations` sebaiknya disiapkan sebelum perubahan skema pertama.
 - Paket sqlite3 3.x mengunduh binary SQLite dari GitHub saat build dan tes pertama. Build butuh internet, aplikasinya tidak. Percobaan pertama sempat gagal karena koneksi ke github.com timeout, lalu berhasil saat diulang.
 
+## Tahap 4: onboarding dan profil usaha (F1)
+
+Selesai:
+- features/onboarding/tax_warnings.dart: enum TaxWarning dengan teks dari PRD bagian "Peringatan yang ditampilkan": pekerjaan bebas (tidak masuk skema, angka PPh hanya simulasi), Lainnya (tarif hanya selama masa transisi, cek ke KPP), Koperasi (paling lama 4 tahun pajak sejak terdaftar), dan omzet gabungan. Angka tarif, batas, dan 4 tahun diambil dari tax_rules.dart. `profileWarnings()` menentukan peringatan dari jenis wajib pajak dan tanda pekerjaan bebas.
+- features/onboarding/taxpayer_type_labels.dart: label Indonesia (Orang pribadi, PT Perorangan, Koperasi, Lainnya) dan keterangan singkat.
+- features/onboarding/widgets/profile_form.dart: form bersama untuk onboarding dan Pengaturan. Isinya nama usaha, pilihan jenis wajib pajak (RadioGroup, tanpa pilihan awal), tahun terdaftar untuk Koperasi (opsional, hanya digit, 4 digit, tidak boleh melewati tahun ini), dan saklar pekerjaan bebas dengan teks dari prompt. Peringatan tampil langsung di bawah pilihan yang memicunya. Tombol nonaktif sampai nama dan jenis terisi, dan selama menyimpan.
+- features/onboarding/widgets/tax_warning_card.dart: kotak peringatan yang bisa dipakai ulang di Beranda.
+- features/onboarding/screens/onboarding_screen.dart: sambutan dan form dengan tombol "Lanjut".
+- features/onboarding/providers/profile_providers.dart: `currentProfileProvider` (StreamProvider dari ProfileRepository.watch).
+- app/router.dart dan app/routes.dart: rute /splash, /onboarding, tiga tab, dan /settings/profile. Redirect murni `redirectFor(ProfileGate, lokasi)`: profil belum terbaca ke splash, profil kosong ke onboarding, profil ada (dari splash atau onboarding) ke Beranda.
+- app/splash_screen.dart: layar kosong selama profil dibaca, berisi pesan bila database gagal dibuka.
+- Pengaturan: baris "Profil usaha" (nama dan jenis) membuka features/settings/screens/profile_edit_screen.dart. Form yang sama dengan tombol "Simpan", tampil menutupi bilah bawah, lalu kembali dengan snackbar "Profil usaha disimpan".
+- core/formatters.dart: `formatPercent()` untuk menulis tarif sebagai "0,5%".
+
+Hasil pemeriksaan:
+- `dart format lib test`: 58 file.
+- `flutter analyze`: No issues found.
+- `flutter test`: 125 tes lulus. Tes baru: 20 tes form (tombol aktif dan nonaktif, peringatan per pilihan, tahun koperasi, kirim, gagal simpan, mode edit), 10 tes peringatan dan label, 4 tes fungsi redirect, 6 widget alur router (tanpa profil ke onboarding, dengan profil ke Beranda, tidak ada onboarding sekilas saat memuat, simpan onboarding ke Beranda, ubah profil dari Pengaturan, buka ulang aplikasi dengan database drift yang sama tidak mengulang onboarding), dan 1 tes formatPercent.
+- `flutter build apk --debug`: berhasil.
+- Belum diuji di perangkat oleh AI karena tidak ada perangkat yang tersambung.
+
+Keputusan:
+- Supaya onboarding tidak tampil sekilas, aplikasi dibuka di /splash. Router baru pindah setelah profil selesai dibaca. Selama itu native splash Android lalu layar kosong yang tampil.
+- Router hanya memicu redirect saat status profil berubah (memuat, belum ada, ada), bukan setiap kali isi profil berubah. Ini mencegah form edit tertutup sendiri saat profil disimpan.
+- Setelah onboarding disimpan, perpindahan ke Beranda terjadi lewat stream profil, bukan lewat navigasi manual dari layar onboarding.
+- Gagal membaca profil diperlakukan seperti memuat: tetap di splash dengan pesan "Data usaha tidak bisa dibuka".
+- Teks peringatan omzet gabungan sudah ada di tax_warnings.dart tapi belum ditampilkan. Rencananya muncul di Beranda dekat indikator Rp4,8 miliar di tahap 6. Prompt tahap 4 hanya meminta tiga peringatan.
+- Tahun terdaftar koperasi hanya divalidasi 4 digit dan tidak di masa depan. Tidak ada batas bawah karena PRD tidak menyebutnya.
+- Keputusan pemilik proyek: "boleh lanjut" dibaca sebagai setuju menambah flutter_localizations dan menghapus cupertino_icons. Keduanya dikerjakan di tahap 5.
+
 ## Tertunda
 
-- Uji tahap 1 di perangkat: buat ulang AVD di Android Studio (Device Manager, pakai image android-36 x86_64) atau sambungkan HP dengan USB debugging, lalu `flutter run`. Pastikan tiga tab tampil.
+- Uji tahap 1 di perangkat: sudah, tiga tab tampil.
 - Pasang Android cmdline-tools lalu jalankan `flutter doctor --android-licenses`. Belum menghambat build debug, tapi tetap perlu dibereskan.
-- cupertino_icons ada di pubspec dari flutter create dan tidak dipakai. Bisa dihapus bila disetujui.
-- Izin menambah flutter_localizations (paket SDK) untuk widget Material berbahasa Indonesia di tahap 5.
+- cupertino_icons ada di pubspec dari flutter create dan tidak dipakai. Disetujui untuk dihapus, dikerjakan di tahap 5.
+- flutter_localizations (paket SDK) disetujui untuk widget Material berbahasa Indonesia, dikerjakan di tahap 5.
+- Uji tahap 4 di perangkat: buka pertama kali masuk onboarding, simpan masuk Beranda, tutup lalu buka lagi langsung ke Beranda, ubah profil di Pengaturan.
 - Siapkan `drift_dev make-migrations` (build.yaml dan skema awal di drift_schemas/) sebelum skema database diubah pertama kali.
 - Uji database di perangkat nyata belum dilakukan. Baru tes in-memory di Windows dan build APK.
